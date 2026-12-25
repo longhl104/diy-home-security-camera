@@ -1,0 +1,17 @@
+device_id: homecam-01
+aws_region: ap-southeast-2
+iot_endpoint: YOUR_PREFIX-ats.iot.ap-southeast-2.amazonaws.com
+kvs_stream_name: homecam-01
+retention_hours: 24
+video:
+  width: 1280
+  height: 720
+  fps: 15
+  bitrate_kbps: 1200
+serial:
+  port: /dev/ttyUSB0
+  baud: 115200
+# Paths only. Never put private keys in git.
+iot_cert_path: /home/pi/certs/device.pem.crt
+iot_key_path: /home/pi/certs/private.pem.key
+iot_ca_path: /home/pi/certs/AmazonRootCA1.pem

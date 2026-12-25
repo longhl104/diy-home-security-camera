@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>homecam simulator</title>
+  <style>
+    :root {
+      --bg: #10140f;
+      --panel: #1a2118;
+      --ink: #e8efe4;
+      --muted: #9aab94;
+      --line: #31402c;
+      --accent: #c4f07a;
+      --warn: #f0c27a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", sans-serif;
+      background: radial-gradient(circle at top, #1c2618, var(--bg) 55%);
+      color: var(--ink);
+    }
+    main {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 24px;
+      display: grid;
+      gap: 20px;
+    }
+    header h1 { margin: 0 0 6px; font-size: 1.5rem; }
+    header p { margin: 0; color: var(--muted); }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.6fr) minmax(260px, 0.8fr);
+      gap: 16px;
+    }
+    .stage, .controls {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .viewport {
+      position: relative;
+      aspect-ratio: 16 / 10;
+      background: #070907;
+      overflow: hidden;
+    }
+    video, canvas {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    video { display: none; }
+    .hud {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.85rem;
+      color: var(--accent);
+      text-shadow: 0 1px 2px #000;
+    }
+    .badge {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: rgba(16, 20, 15, 0.75);
+      color: var(--warn);
+      font-size: 0.75rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .controls { padding: 16px; display: grid; gap: 16px; align-content: start; }
+    label { display: grid; gap: 6px; color: var(--muted); font-size: 0.9rem; }
+    input[type="range"] { width: 100%; }
+    .pad {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    button {
+      border: 1px solid var(--line);
+      background: #243022;
+      color: var(--ink);
+      border-radius: 10px;
+      padding: 12px 8px;
+      cursor: pointer;
+      font: inherit;
+    }
+    button:hover { border-color: var(--accent); }
+    .status { color: var(--muted); font-size: 0.9rem; line-height: 1.45; }
+    .status strong { color: var(--ink); }
+    @media (max-width: 800px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>homecam Slice 1 simulator</h1>
+      <p>PC stand-in while the Pi and Camera Module 3 are in transit. Same pan/tilt command shape as the real device.</p>
+    </header>
+    <section class="layout">
+      <div class="stage">
+        <div class="viewport">
+          <div class="badge">simulated</div>
+          <video id="webcam" autoplay playsinline muted></video>
+          <canvas id="scene" width="960" height="600"></canvas>
+          <div class="hud">
+            <span id="sourceLabel">starting camera…</span>
+            <span id="poseLabel">pan 90.0° · tilt 45.0°</span>
+          </div>
+        </div>
+      </div>
+      <aside class="controls">
+        <label>
+          Pan <span id="panValue">90</span>°
+          <input id="pan" type="range" min="0" max="180" step="1" value="90">
+        </label>
+        <label>
+          Tilt <span id="tiltValue">45</span>°
+          <input id="tilt" type="range" min="0" max="90" step="1" value="45">
+        </label>
+        <div class="pad">
+          <span></span>
+          <button type="button" data-nudge="tilt:5">Up</button>
+          <span></span>
+          <button type="button" data-nudge="pan:-5">Left</button>
+          <button type="button" id="home">Home</button>
+          <button type="button" data-nudge="pan:5">Right</button>
+          <span></span>
+          <button type="button" data-nudge="tilt:-5">Down</button>
+          <span></span>
+        </div>
+        <p class="status" id="status">Connecting to the local simulator…</p>
+      </aside>
+    </section>
+  </main>
+  <script>
+    const panInput = document.getElementById("pan");
+    const tiltInput = document.getElementById("tilt");
+    const panValue = document.getElementById("panValue");
+    const tiltValue = document.getElementById("tiltValue");
+    const poseLabel = document.getElementById("poseLabel");
+    const sourceLabel = document.getElementById("sourceLabel");
+    const statusEl = document.getElementById("status");
+    const webcam = document.getElementById("webcam");
+    const canvas = document.getElementById("scene");
+    const ctx = canvas.getContext("2d");
+
+    let pose = { pan: 90, tilt: 45 };
+    let usingWebcam = false;
+    let sendTimer = 0;
+    let requestId = 0;
+
+    function setPoseLabels(next) {
+      pose = next;
+      panInput.value = String(Math.round(next.pan));
+      tiltInput.value = String(Math.round(next.tilt));
+      panValue.textContent = String(Math.round(next.pan));
+      tiltValue.textContent = String(Math.round(next.tilt));
+      poseLabel.textContent = `pan ${next.pan.toFixed(1)}° · tilt ${next.tilt.toFixed(1)}°`;
+      if (usingWebcam) {
+        const x = (next.pan / 180) * 100;
+        const y = 100 - (next.tilt / 90) * 100;
+        webcam.style.objectPosition = `${x}% ${y}%`;
+      }
+    }
+
+    async function postJson(path, body) {
+      const response = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "request failed");
+      return data;
+    }
+
+    function queueGimbal(next) {
+      const clamped = {
+        pan: Math.max(0, Math.min(180, next.pan)),
+        tilt: Math.max(0, Math.min(90, next.tilt)),
+      };
+      setPoseLabels(clamped);
+      const id = ++requestId;
+      clearTimeout(sendTimer);
+      sendTimer = setTimeout(async () => {
+        try {
+          const data = await postJson("/api/gimbal", clamped);
+          if (id !== requestId) return;
+          setPoseLabels(data.gimbal);
+          statusEl.innerHTML = `<strong>Command sent.</strong> POST /api/gimbal ${JSON.stringify(data.gimbal)}`;
+        } catch (error) {
+          if (id !== requestId) return;
+          statusEl.textContent = error.message;
+        }
+      }, 40);
+    }
+
+    function drawSyntheticRoom() {
+      if (usingWebcam) return;
+      const w = canvas.width;
+      const h = canvas.height;
+      const panShift = ((pose.pan - 90) / 90) * 180;
+      const tiltShift = ((pose.tilt - 45) / 45) * 90;
+
+      ctx.fillStyle = "#1b2430";
+      ctx.fillRect(0, 0, w, h);
+      ctx.save();
+      ctx.translate(-panShift, tiltShift);
+
+      ctx.fillStyle = "#2c3a28";
+      ctx.fillRect(-200, 360, w + 400, 280);
+      ctx.fillStyle = "#3d4d62";
+      ctx.fillRect(-200, 0, w + 400, 360);
+
+      ctx.fillStyle = "#8fb7d6";
+      ctx.fillRect(90, 70, 180, 120);
+      ctx.fillStyle = "#d9c7a2";
+      ctx.fillRect(520, 150, 90, 210);
+      ctx.fillStyle = "#6b4a32";
+      ctx.fillRect(300, 300, 160, 70);
+      ctx.fillStyle = "#c45c4a";
+      ctx.beginPath();
+      ctx.arc(700, 330, 28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#e8efe4";
+      ctx.font = "22px Segoe UI";
+      ctx.fillText("synthetic room · pan/tilt to look around", 40, 40);
+      ctx.restore();
+
+      ctx.strokeStyle = "rgba(196, 240, 122, 0.7)";
+      ctx.strokeRect(w / 2 - 28, h / 2 - 18, 56, 36);
+      requestAnimationFrame(drawSyntheticRoom);
+    }
+
+    async function startWebcam() {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error("webcam API unavailable");
+      }
+      const stream = await Promise.race([
+        navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user" },
+          audio: false,
+        }),
+        new Promise((_, reject) => {
+          setTimeout(() => reject(new Error("webcam permission timed out")), 4000);
+        }),
+      ]);
+      webcam.srcObject = stream;
+      webcam.style.display = "block";
+      canvas.style.display = "none";
+      usingWebcam = true;
+      sourceLabel.textContent = "PC webcam stand-in";
+    }
+
+    panInput.addEventListener("input", () => {
+      queueGimbal({ pan: Number(panInput.value), tilt: Number(tiltInput.value) });
+    });
+    tiltInput.addEventListener("input", () => {
+      queueGimbal({ pan: Number(panInput.value), tilt: Number(tiltInput.value) });
+    });
+    document.querySelectorAll("[data-nudge]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const [axis, delta] = button.dataset.nudge.split(":");
+        const next = { pan: pose.pan, tilt: pose.tilt };
+        next[axis] = next[axis] + Number(delta);
+        queueGimbal(next);
+      });
+    });
+    document.getElementById("home").addEventListener("click", async () => {
+      const id = ++requestId;
+      clearTimeout(sendTimer);
+      const data = await postJson("/api/home", {});
+      if (id !== requestId) return;
+      setPoseLabels(data.gimbal);
+      statusEl.innerHTML = "<strong>Homed.</strong> pan 90°, tilt 45°";
+    });
+
+    async function boot() {
+      const state = await fetch("/api/state").then((response) => response.json());
+      setPoseLabels(state.gimbal);
+      try {
+        await startWebcam();
+        statusEl.innerHTML = "<strong>Simulator ready.</strong> Webcam is the camera stand-in. Pan and tilt crop the view.";
+      } catch (error) {
+        usingWebcam = false;
+        webcam.style.display = "none";
+        canvas.style.display = "block";
+        sourceLabel.textContent = "synthetic camera";
+        statusEl.innerHTML = `<strong>Simulator ready.</strong> No webcam (${error.message}). Using a drawn room instead.`;
+        drawSyntheticRoom();
+      }
+    }
+
+    boot().catch((error) => {
+      statusEl.textContent = error.message;
+    });
+  </script>
+</body>
+</html>

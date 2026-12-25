@@ -1,0 +1,13 @@
+---
+description: Australia-based DIY camera project. Shop locally first, quote AUD, buy one phase at a time.
+alwaysApply: true
+---
+
+# Project context
+
+- The builder is in Australia. Quote prices in **AUD including GST**.
+- Prefer in-stock parts from Australian sellers. Order overseas only when a needed part is unavailable locally or local landed cost is clearly worse.
+- Buy the Raspberry Pi and Camera Module 3 from an approved Australian reseller: Core Electronics or Pi Australia / Little Bird Electronics.
+- Buy Phase 1 only until the desk camera streams. Do not add chassis, battery, or dock parts early.
+- Recheck live stock and price before recommending a purchase. Australian Pi 4 1GB stock is often empty; the current local start-now board is Pi 4 2GB unless 1GB is actually in stock.
+- Shopping source of truth: `docs/shopping-list.md`.

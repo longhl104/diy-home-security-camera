@@ -1,0 +1,5 @@
+picamera2
+pyserial
+pyyaml
+paho-mqtt
+gpiozero
